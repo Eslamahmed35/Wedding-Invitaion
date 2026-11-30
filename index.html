@@ -217,7 +217,7 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;
   </div>
 </section>
 
-<audio id="song" src="song.mp3" preload="auto" data-start="0"></audio>
+<audio id="song" src="song.mp3" preload="auto" playsinline data-start="0"></audio>
 <button class="snd" id="snd" aria-label="Mute music">
   <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
   <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l6 6M22 9l-6 6"/></svg>
@@ -240,21 +240,23 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;
 
   const song = document.getElementById('song'), snd = document.getElementById('snd');
   let fadeT;
-  const ready = () => body.classList.add('has-audio');
-  if (song.readyState >= 2) ready(); else song.addEventListener('canplay', ready, {once:true});
-  song.addEventListener('loadeddata', ready, {once:true});
+  // Phones (iOS especially) ignore preload and never fire canplay until play() is called,
+  // so start playback directly inside the tap and only mark audio as available once it plays.
+  song.addEventListener('playing', () => body.classList.add('has-audio'));
   song.addEventListener('error', () => body.classList.remove('has-audio'));
   function fade(to, ms, done){
     clearInterval(fadeT);
     const from = song.volume, steps = 30; let i = 0;
-    fadeT = setInterval(() => { i++; song.volume = Math.min(1, Math.max(0, from + (to - from) * i / steps)); if (i >= steps){ clearInterval(fadeT); done && done(); } }, ms / steps);
+    fadeT = setInterval(() => { i++; try { song.volume = Math.min(1, Math.max(0, from + (to - from) * i / steps)); } catch(e){} if (i >= steps){ clearInterval(fadeT); done && done(); } }, ms / steps);
   }
   function playSong(){
-    if (!body.classList.contains('has-audio')) return;
-    try { song.currentTime = parseFloat(song.dataset.start) || 0; } catch(e){}
-    song.volume = 0; song.muted = snd.classList.contains('muted');
-    const p = song.play(); if (p && p.catch) p.catch(() => {});
-    fade(1, 2500);
+    const start = parseFloat(song.dataset.start) || 0;
+    if (start || song.currentTime) { try { song.currentTime = start; } catch(e){} }
+    song.muted = snd.classList.contains('muted');
+    try { song.volume = 0; } catch(e){}
+    const p = song.play();   // must run synchronously inside the tap handler
+    if (p && p.then) p.then(() => fade(1, 2500)).catch(() => { try { song.volume = 1; } catch(e){} });
+    else fade(1, 2500);
   }
   snd.addEventListener('click', () => {
     const m = snd.classList.toggle('muted'); song.muted = m;
